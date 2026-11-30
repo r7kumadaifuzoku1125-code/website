@@ -103,9 +103,6 @@ button.big{min-height:56px;padding:0 30px;font-size:17px}
 .v-ja{overflow-wrap:anywhere}
 .v-st{font-family:var(--font-mono);font-size:12px;color:var(--muted);text-align:right}
 .v-st.ng{color:var(--danger)}
-.v-xfer{margin:6px 0 12px;font-size:13px}.v-xfer summary{cursor:pointer;color:var(--brass);min-height:32px}
-.v-xfer textarea{width:100%;font:12px var(--font-mono);color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
-.v-xrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}.v-xrow button{min-height:40px}
 .v-empty{padding:18px 4px;color:var(--muted);border-top:1px solid var(--line)}
 .hide-ja .v-row{cursor:pointer}
 .hide-ja .v-ja{color:transparent;background:var(--panel2);border-radius:4px;user-select:none}
@@ -355,12 +352,6 @@ button.main:disabled:hover{background:var(--brass)}
   </div>
   <p class="muted v-count" id="vCount"></p>
   <p class="muted v-count" id="vSync"></p>
-  <details class="v-xfer">
-    <summary>別の開き方とそろえる(引き継ぎコード)</summary>
-    <p class="muted v-count">開き方によってデータの保存先がつながらないときは、コードで合わせられます。片方で「コードを作る」→ もう片方に貼り付けて「読み込む」。回数は大きい方に合わさるので、両方向とも安全です。</p>
-    <textarea id="vCode" rows="3" spellcheck="false" aria-label="引き継ぎコード"></textarea>
-    <div class="v-xrow"><button type="button" id="vMake">コードを作る</button><button type="button" id="vLoad">読み込む</button><span class="muted" id="vMsg"></span></div>
-  </details>
   <div class="v-list" id="vList"></div>
 </main>
 
@@ -1449,28 +1440,6 @@ button.main:disabled:hover{background:var(--brass)}
     });
   }
   var vFilter = 'all';
-  function vmsg(t) { $('vMsg').textContent = t; }
-  $('vMake').addEventListener('click', function () {
-    try {
-      var code = 'TB1:' + btoa(unescape(encodeURIComponent(JSON.stringify({ p: player, d: vstate }))));
-      $('vCode').value = code; $('vCode').select();
-      var done = function () { vmsg('作りました。もう片方の開き方に貼り付けてください。'); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, function () { vmsg('上のコードをコピーしてください。'); });
-      else vmsg('上のコードをコピーしてください。');
-    } catch (err) { vmsg('作れませんでした。'); }
-  });
-  $('vLoad').addEventListener('click', function () {
-    try {
-      var t = $('vCode').value.trim();
-      if (t.indexOf('TB1:') !== 0) { vmsg('コードの形式が違います。'); return; }
-      var o = JSON.parse(decodeURIComponent(escape(atob(t.slice(4)))));
-      if (!o || typeof o.d !== 'object') { vmsg('コードの形式が違います。'); return; }
-      if (o.p !== player) { vmsg('番号が違います(コードは ' + o.p + '、今は ' + player + ')。同じ番号で開いてください。'); return; }
-      absorbVocab(o.d);
-      if (validNum(player)) vBackends.forEach(function (be) { pushVocab(be, player); });
-      renderVocab(); vmsg('読み込みました。回数が大きい方に合わせました。');
-    } catch (err) { vmsg('読み込めませんでした。'); }
-  });
   $('howBtn').addEventListener('click', function () { setView(howEl); try { window.scrollTo(0, 0); } catch (err) {} });
   $('vocabBtn').addEventListener('click', function () { renderVocab(); setView(vocabEl); try { window.scrollTo(0, 0); } catch (err) {} });
   Array.prototype.forEach.call(document.querySelectorAll('[data-home]'), function (b) { b.addEventListener('click', showHome); });
