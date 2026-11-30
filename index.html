@@ -550,10 +550,11 @@ button.main:disabled:hover{background:var(--brass)}
   }
   function renderSync() {
     var el = $('vSync'); if (!el) return;
+    var lastOk = 0; vBackends.forEach(function (b) { if (b.at > lastOk) lastOk = b.at; });
     if (!vBackends.length) { el.textContent = '同期: 接続できる共有データベースがありません(この端末のみに保存)。'; return; }
     el.textContent = '同期: ' + vBackends.map(function (b) {
       return b.name + (b.ok === null ? ' 接続中…' : b.ok ? ' ✓' : ' ✗(' + b.err + ')');
-    }).join(' / ');
+    }).join(' / ') + (lastOk ? '(最終確認 ' + new Date(lastOk).toTimeString().slice(0, 8) + ')' : '');
   }
 
   /* 1つのデータベースへ「読む→マージ→書く」。delta があればその1回分の回答を相手側の値に足す */
@@ -577,26 +578,44 @@ button.main:disabled:hover{background:var(--brass)}
     }).catch(function (e) { beState(be, false, e); });
   }
 
+  /* 1回読んで取り込む。こちらが進んでいれば相手にも書く */
+  function pullVocab(be, snap) {
+    var num = player;
+    if (!validNum(num)) return;
+    function handle(sn) {
+      if (num !== player) return;
+      var remote = snapData(sn);
+      absorbVocab(remote);
+      if (!sameVocab(mergeVocab(remote, vstate), remote)) pushVocab(be, num);
+    }
+    if (snap) { handle(snap); return; }
+    try {
+      be.db.doc('vocab/' + num).get().then(function (sn) { beState(be, true); handle(sn); }, function (e) { beState(be, false, e); });
+    } catch (err) {}
+  }
+  function pullAll() { vBackends.forEach(function (be) { pullVocab(be); }); }
+
   /* 番号ごとのリアルタイム監視(全データベース) */
   function syncVocabCloud() {
     vBackends.forEach(function (be) {
       if (be.unsub) { try { be.unsub(); } catch (err) {} be.unsub = null; }
       if (!validNum(player)) return;
       var num = player;
-      function onRemote(snap) {
-        if (num !== player) return;
-        var remote = snapData(snap);
-        absorbVocab(remote);
-        // こちらの方が進んでいたら相手のデータベースにも反映
-        if (!sameVocab(mergeVocab(remote, vstate), remote)) pushVocab(be, num);
-      }
+      pullVocab(be);
       try {
         var ref = be.db.doc('vocab/' + num);
-        ref.get().then(function (sn) { beState(be, true); onRemote(sn); }, function (e) { beState(be, false, e); });
-        if (typeof ref.onSnapshot === 'function') be.unsub = ref.onSnapshot(function (sn) { beState(be, true); onRemote(sn); }, function (e) { beState(be, false, e); });
+        if (typeof ref.onSnapshot === 'function') be.unsub = ref.onSnapshot(function (sn) {
+          if (num !== player) return;
+          beState(be, true); pullVocab(be, sn);
+        }, function (e) { beState(be, false, e); });
       } catch (err) {}
     });
   }
+  /* 通知が遅れても止まっても追いつくための保険: 単語帳を開いている間は3秒ごと、画面に戻ったとき・通信が戻ったときにも確認 */
+  setInterval(function () { if (!vocabEl.hidden && !document.hidden) pullAll(); }, 3000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) pullAll(); });
+  window.addEventListener('focus', pullAll);
+  window.addEventListener('online', pullAll);
   function addVocabBackend(db, name) {
     if (!db) return;
     for (var i = 0; i < vBackends.length; i++) if (vBackends[i].db === db) return;
@@ -1377,7 +1396,8 @@ button.main:disabled:hover{background:var(--brass)}
       var app = m[0].initializeApp(c);
       var auth = m[2].getAuth(app);
       return m[2].signInAnonymously(auth).then(function () {
-        return makeFirestoreAdapter(m[1], m[1].getFirestore(app));
+        var fdb; try { fdb = m[1].initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); } catch (e) { fdb = m[1].getFirestore(app); }
+        return makeFirestoreAdapter(m[1], fdb);
       });
     });
   }
