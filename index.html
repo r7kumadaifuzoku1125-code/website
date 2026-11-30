@@ -550,11 +550,10 @@ button.main:disabled:hover{background:var(--brass)}
   }
   function renderSync() {
     var el = $('vSync'); if (!el) return;
-    var lastOk = 0; vBackends.forEach(function (b) { if (b.at > lastOk) lastOk = b.at; });
     if (!vBackends.length) { el.textContent = '同期: 接続できる共有データベースがありません(この端末のみに保存)。'; return; }
     el.textContent = '同期: ' + vBackends.map(function (b) {
       return b.name + (b.ok === null ? ' 接続中…' : b.ok ? ' ✓' : ' ✗(' + b.err + ')');
-    }).join(' / ') + (lastOk ? '(最終確認 ' + new Date(lastOk).toTimeString().slice(0, 8) + ')' : '');
+    }).join(' / ');
   }
 
   /* 1つのデータベースへ「読む→マージ→書く」。delta があればその1回分の回答を相手側の値に足す */
