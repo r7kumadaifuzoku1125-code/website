@@ -782,8 +782,27 @@ button.main:disabled:hover{background:var(--brass)}
     floater('爆発 +' + pts, DANGER);
   }
 
+  /* 開始時の配置: ブロックをランダムに置き、傾き(torque)が −1 / 0 / +1 のどれかで、かつ1段目が消えたあと(2段目だけ残った状態)の傾きが −5〜+5 になる配置だけを採用する */
+  function startCols() {
+    for (var tr = 0; tr < 20000; tr++) {
+      var cs = [], t = 0, n = 7 + Math.floor(Math.random() * 4), c, k;   // 7〜10個
+      for (c = 0; c < COLS; c++) cs.push([]);
+      for (k = 0; k < n; k++) {
+        var free = [];
+        for (c = 0; c < COLS; c++) if (cs[c].length < 2) free.push(c);   // 1列は最大2段まで
+        c = free[Math.floor(Math.random() * free.length)];
+        var w = 1 + Math.floor(Math.random() * 3);                       // 重さ 1〜3
+        cs[c].push(w); t += w * (c - MID);
+      }
+      var t2 = 0;                                                      // 1段目を消したとき、2段目が1段下がって残る分の傾き
+      for (c = 0; c < COLS; c++) if (cs[c].length > 1) t2 += cs[c][1] * (c - MID);
+      if (Math.abs(t) <= 1 && Math.abs(t2) <= 5) return cs;
+    }
+    return [[3], [], [2, 1], [2], [], [1], [3, 2], [], [2]];             // 万一見つからないときの固定配置(傾き −1)
+  }
+
   function newGame() {
-    cols = [[3], [], [2, 1], [2], [], [1], [3, 2], [], [2]].map(function (col) { return col.map(function (w) { return mk(w, false); }); });
+    cols = startCols().map(function (col) { return col.map(function (w) { return mk(w, false); }); });
     queue = [normal(), normal(), normal()];
     score = 0; rowsCleared = 0; level = 1; windIn = period(); wind = makeWind();
     over = false; cursor = MID; curX = MID; floaters = []; parts = [];
