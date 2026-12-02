@@ -197,7 +197,7 @@ button.main:disabled:hover{background:var(--brass)}
       <p class="home-lead">柱に重りを落として、台を傾けすぎないまま横一列をそろえます。3 手ごとの英単語クイズに正解すると、スコア倍率が上がります。</p>
       <div class="id-field">
         <label for="pnum">プレイヤー番号(4 桁)</label>
-        <input id="pnum" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="0000" enterkeyhint="go" aria-describedby="pnumHint">
+        <input id="pnum" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="0000" enterkeyhint="go" aria-describedby="pnumHint">
         <p class="id-hint" id="pnumHint"></p>
       </div>
       <div class="actions">
@@ -469,7 +469,7 @@ button.main:disabled:hover{background:var(--brass)}
   var PNUM_KEY = 'tenbin-pnum';
   var pnumEl = $('pnum'), pnumHint = $('pnumHint');
   var player = '';
-  try { var pn = localStorage.getItem(PNUM_KEY); if (/^[0-9]{4}$/.test(pn || '')) player = pn; } catch (err) {}
+  try { var pn = localStorage.getItem(PNUM_KEY); if (validNum(pn)) player = pn; } catch (err) {}
 
   var vstate = {};
   var vPlayer = null;     // vstate がどの番号のデータか
@@ -559,7 +559,7 @@ button.main:disabled:hover{background:var(--brass)}
   /* 1つのデータベースへ「読む→マージ→書く」。delta があればその1回分の回答を相手側の値に足す */
   function pushVocab(be, num, delta) {
     var ref;
-    try { ref = be.db.doc('vocab/' + num); } catch (err) { return; }
+    try { ref = be.db.doc('vocab/' + idToKey(num)); } catch (err) { return; }
     ref.get().then(function (snap) {
       var remote = snapData(snap);
       if (delta) {
@@ -589,7 +589,7 @@ button.main:disabled:hover{background:var(--brass)}
     }
     if (snap) { handle(snap); return; }
     try {
-      be.db.doc('vocab/' + num).get().then(function (sn) { beState(be, true); handle(sn); }, function (e) { beState(be, false, e); });
+      be.db.doc('vocab/' + idToKey(num)).get().then(function (sn) { beState(be, true); handle(sn); }, function (e) { beState(be, false, e); });
     } catch (err) {}
   }
   function pullAll() { vBackends.forEach(function (be) { pullVocab(be); }); }
@@ -602,7 +602,7 @@ button.main:disabled:hover{background:var(--brass)}
       var num = player;
       pullVocab(be);
       try {
-        var ref = be.db.doc('vocab/' + num);
+        var ref = be.db.doc('vocab/' + idToKey(num));
         if (typeof ref.onSnapshot === 'function') be.unsub = ref.onSnapshot(function (sn) {
           if (num !== player) return;
           beState(be, true); pullVocab(be, sn);
@@ -1219,7 +1219,23 @@ button.main:disabled:hover{background:var(--brass)}
 
   /* ---------- プレイヤー番号・記録・ランキング ---------- */
   var myBest = null, dbRef = null, sharedRows = [], sharedStatus = 'none', sharedTimer = null, lastSub = null, fbError = false;
-  function validNum(v) { return /^[0-9]{4}$/.test(v || ''); }
+  /* 名前: 数字・ひらがな・カタカナ・漢字の 1〜4 文字 */
+  function isNameChar(ch) { return /^[0-9\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー々〆〇]$/u.test(ch); }
+  function validNum(v) {
+    if (typeof v !== 'string') return false;
+    var a = Array.from(v);
+    return a.length >= 1 && a.length <= 4 && a.every(isNameChar);
+  }
+  /* データベースの文書名は英数字だけにする(数字4桁は今まで通り、それ以外は文字コードに変換) */
+  function idToKey(id) {
+    if (/^[0-9]{4}$/.test(id)) return id;
+    return 'u' + Array.from(id).map(function (ch) { return ch.codePointAt(0).toString(16); }).join('-');
+  }
+  function keyToId(key) {
+    if (/^[0-9]{4}$/.test(key)) return key;
+    if (!/^u[0-9a-f]{1,6}(-[0-9a-f]{1,6}){0,3}$/.test(key)) return null;
+    try { return key.slice(1).split('-').map(function (h) { return String.fromCodePoint(parseInt(h, 16)); }).join(''); } catch (err) { return null; }
+  }
   try { var pn = localStorage.getItem(PNUM_KEY); if (validNum(pn)) player = pn; } catch (err) {}
   loadVocab();
   try { localStorage.removeItem('tenbin-runs'); } catch (err) {}
@@ -1230,19 +1246,28 @@ button.main:disabled:hover{background:var(--brass)}
     pnumEl.classList.toggle('ok', ok);
     pnumHint.textContent = (ok ? 'この番号で記録します。' : '4 桁の数字を入れてください。') + 'ランキングではこの番号が名前になります。';
   }
-  pnumEl.addEventListener('input', function () {
-    var v = pnumEl.value.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[^0-9]/g, '').slice(0, 4);
+  var composing = false;
+  function onNameInput() {
+    if (composing) return;                                  // 変換中は触らない
+    var v = Array.from(pnumEl.value.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }))
+      .filter(isNameChar).slice(0, 4).join('');
     if (v !== pnumEl.value) pnumEl.value = v;
-    if (validNum(v)) { 
-      try { localStorage.setItem(PNUM_KEY, v); } catch (err) {} 
+    if (validNum(v)) {
+      try { localStorage.setItem(PNUM_KEY, v); } catch (err) {}
       player = v;
       loadVocab();
       syncVocabCloud();
     }
     syncStart();
-  });
+  }
+  pnumEl.addEventListener('input', onNameInput);
+  pnumEl.addEventListener('compositionstart', function () { composing = true; });
+  pnumEl.addEventListener('compositionend', function () { composing = false; onNameInput(); });
   pnumEl.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); if (validNum(pnumEl.value)) showGame(true); }
+    if (e.key === 'Enter') {
+      if (e.isComposing || composing || e.keyCode === 229) return;   // 変換の確定のEnterではスタートしない
+      e.preventDefault(); if (validNum(pnumEl.value)) showGame(true);
+    }
   });
   pnumEl.value = player; syncStart();
 
@@ -1286,7 +1311,7 @@ button.main:disabled:hover{background:var(--brass)}
     renderOverNote();
     if (!dbRef) return;
     var ref;
-    try { ref = dbRef.doc('scores/' + rec.num); } catch (err) { sub.shared = 'error'; renderOverNote(); return; }
+    try { ref = dbRef.doc('scores/' + idToKey(rec.num)); } catch (err) { sub.shared = 'error'; renderOverNote(); return; }
     ref.get().then(function (snap) {
       var d = snap.exists ? snap.data() : null;
       var prev = d && isFinite(d.best) ? +d.best : 0;
@@ -1305,8 +1330,8 @@ button.main:disabled:hover{background:var(--brass)}
       d.collection('scores').orderBy('best', 'desc').limit(30).onSnapshot(function (snap) {
         var rows = [];
         snap.docs.forEach(function (doc) {
-          var v = doc.data() || {}, n = String(doc.id), b = Number(v.best);
-          if (!validNum(n) || !isFinite(b) || b <= 0) return;
+          var v = doc.data() || {}, n = keyToId(String(doc.id)), b = Number(v.best);
+          if (!n || !validNum(n) || !isFinite(b) || b <= 0) return;
           rows.push({ num: n, best: Math.min(b, 1e9), level: Math.max(1, Math.min(999, Math.floor(Number(v.level)) || 1)), at: Number(v.at) || 0 });
         });
         rows.sort(function (a, b) { return b.best - a.best || a.at - b.at; });
@@ -1327,7 +1352,7 @@ button.main:disabled:hover{background:var(--brass)}
     var num = player;
     if (!dbRef || !validNum(num)) { hud(); return; }
     try {
-      dbRef.doc('scores/' + num).get().then(function (snap) {
+      dbRef.doc('scores/' + idToKey(num)).get().then(function (snap) {
         var d = snap.exists ? snap.data() : null, b = d ? Number(d.best) : 0;
         if (num === player && isFinite(b) && b > 0 && (myBest === null || b > myBest)) myBest = Math.min(b, 1e9);
         hud();
